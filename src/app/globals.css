@@ -674,16 +674,16 @@ label {
   color: var(--teal);
 }
 .comment-children {
-  margin-left: var(--size-12);
-  padding-left: var(--size-12);
-  border-left: var(--size-1) solid var(--line);
+  margin-left: var(--size-24);
+  padding-left: var(--size-20);
+  border-left: var(--size-2) solid var(--teal-d);
 }
 .comment-reply-form {
   margin: 0 0 var(--size-8);
 }
 @media (max-width: 560px) {
   .comment-children {
-    margin-left: var(--size-8);
-    padding-left: var(--size-8);
+    margin-left: var(--size-12);
+    padding-left: var(--size-10);
   }
 }
