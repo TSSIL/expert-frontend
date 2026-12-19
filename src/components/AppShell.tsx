@@ -1,4 +1,5 @@
 "use client";
+/* eslint-disable @next/next/no-img-element -- Profile photos are served directly from the Supabase Storage CDN. */
 
 import Link from "next/link";
 import {
@@ -10,14 +11,17 @@ import {
   useState,
 } from "react";
 import type { User as AuthUser } from "@supabase/supabase-js";
-import type { Answer, Database, Question, Taxonomy, User } from "@/lib/types";
+import type { Database, Question, Taxonomy, User } from "@/lib/types";
 import { initials } from "@/lib/data";
 import { createClient } from "@/lib/supabase/client";
 import {
   createQuestion as insertQuestion,
   errorMessage,
   loadCommunity,
+  removeCommunityPhoto,
   saveProfile as updateProfile,
+  saveProfilePhoto as updateProfilePhoto,
+  uploadCommentPhoto,
 } from "@/lib/repository";
 
 type ContextValue = {
@@ -34,6 +38,7 @@ type ContextValue = {
       "name" | "designation" | "org" | "bio" | "industries" | "skills"
     >,
   ) => Promise<void>;
+  saveAvatar: (file: File) => Promise<void>;
   addQuestion: (
     question: Pick<
       Question,
@@ -45,7 +50,15 @@ type ContextValue = {
     answerId: string,
     body: string,
     parentCommentId?: string | null,
+    photo?: File | null,
   ) => Promise<void>;
+  editComment: (
+    commentId: string,
+    body: string,
+    photo?: File | null,
+    removePhoto?: boolean,
+  ) => Promise<void>;
+  deleteComment: (commentId: string) => Promise<void>;
   toggleHelpful: (answerId: string) => Promise<void>;
   acceptAnswer: (questionId: string, answerId: string) => Promise<void>;
   setQuestionStatus: (
@@ -112,7 +125,6 @@ export function AppShell({
   useEffect(() => {
     let active = true;
     if (!client) {
-      void load(null);
       return () => {
         active = false;
       };
@@ -167,6 +179,11 @@ export function AppShell({
         await updateProfile(requireClient(), user.id, profile);
         await load(user);
       },
+      saveAvatar: async (file) => {
+        const user = requireUser();
+        await updateProfilePhoto(requireClient(), user.id, file);
+        await load(user);
+      },
       addQuestion: async (question) => {
         const user = requireUser();
         const questionId = await insertQuestion(
@@ -185,17 +202,28 @@ export function AppShell({
         if (error) throw error;
         await load(user);
       },
-      addComment: async (answerId, body, parentCommentId = null) => {
+      addComment: async (
+        answerId,
+        body,
+        parentCommentId = null,
+        photo = null,
+      ) => {
         const user = requireUser();
-        const { error } = await requireClient()
-          .from("comments")
-          .insert({
-            answer_id: answerId,
-            parent_comment_id: parentCommentId,
-            author_id: user.id,
-            body,
-          });
-        if (error) throw error;
+        const api = requireClient();
+        const imagePath = photo
+          ? await uploadCommentPhoto(api, user.id, photo)
+          : null;
+        const { error } = await api.from("comments").insert({
+          answer_id: answerId,
+          parent_comment_id: parentCommentId,
+          author_id: user.id,
+          body,
+          image_path: imagePath,
+        });
+        if (error) {
+          if (imagePath) await removeCommunityPhoto(api, imagePath);
+          throw error;
+        }
         await load(user);
       },
       toggleHelpful: async (answerId) => {
@@ -231,6 +259,91 @@ export function AppShell({
             p_answer_id: answerId,
           });
         if (error) throw error;
+        await load(user);
+      },
+      editComment: async (commentId, body, photo = null, removePhoto = false) => {
+        const user = requireUser();
+        const api = requireClient();
+        const { data: current, error: currentError } = await api
+          .from("comments")
+          .select("image_path")
+          .eq("id", commentId)
+          .eq("author_id", user.id)
+          .is("deleted_at", null)
+          .single();
+        if (currentError) throw currentError;
+        if (!current) throw new Error("Comment not found or already deleted.");
+
+        const changes: { body: string; image_path?: string | null } = { body };
+        const newImagePath = photo
+          ? await uploadCommentPhoto(api, user.id, photo)
+          : removePhoto
+            ? null
+            : undefined;
+        if (newImagePath !== undefined) changes.image_path = newImagePath;
+
+        const { data, error } = await api
+          .from("comments")
+          .update(changes)
+          .eq("id", commentId)
+          .eq("author_id", user.id)
+          .is("deleted_at", null)
+          .select("id")
+          .maybeSingle();
+        if (error || !data) {
+          if (photo && newImagePath) {
+            try {
+              await removeCommunityPhoto(api, newImagePath);
+            } catch {
+              toast("The new photo could not be attached; cleanup also failed.");
+            }
+          }
+          if (error) throw error;
+          throw new Error("Comment not found or already deleted.");
+        }
+
+        if (
+          current.image_path &&
+          newImagePath !== undefined &&
+          current.image_path !== newImagePath
+        ) {
+          try {
+            await removeCommunityPhoto(api, current.image_path);
+          } catch {
+            toast("Comment updated, but its previous photo could not be removed.");
+          }
+        }
+        await load(user);
+      },
+      deleteComment: async (commentId) => {
+        const user = requireUser();
+        const api = requireClient();
+        const { data: current, error: currentError } = await api
+          .from("comments")
+          .select("image_path")
+          .eq("id", commentId)
+          .eq("author_id", user.id)
+          .is("deleted_at", null)
+          .single();
+        if (currentError) throw currentError;
+        if (!current) throw new Error("Comment not found or already deleted.");
+        const { data, error } = await api
+          .from("comments")
+          .update({ deleted_at: new Date().toISOString() })
+          .eq("id", commentId)
+          .eq("author_id", user.id)
+          .is("deleted_at", null)
+          .select("id")
+          .maybeSingle();
+        if (error) throw error;
+        if (!data) throw new Error("Comment not found or already deleted.");
+        if (current.image_path) {
+          try {
+            await removeCommunityPhoto(api, current.image_path);
+          } catch {
+            toast("Comment deleted, but its photo could not be removed.");
+          }
+        }
         await load(user);
       },
       setQuestionStatus: async (questionId, status) => {
@@ -309,7 +422,13 @@ export function AppShell({
             {value.me ? (
               <>
                 <Link href={`/profile/${value.me.id}`} className="who">
-                  <span className="av">{initials(value.me.name)}</span>
+                  <span className="av">
+                    {value.me.avatarUrl ? (
+                      <img src={value.me.avatarUrl} alt="" />
+                    ) : (
+                      initials(value.me.name)
+                    )}
+                  </span>
                   <span>{value.me.name.split(" ")[0]}</span>
                 </Link>
                 <button

@@ -1,9 +1,10 @@
 "use client";
+/* eslint-disable @next/next/no-img-element -- Comment photos are served directly from the Supabase Storage CDN. */
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useState } from "react";
 import { relativeTime } from "@/lib/data";
-import { errorMessage } from "@/lib/repository";
+import { errorMessage, photoValidationError } from "@/lib/repository";
 import type {
   Comment,
   Database,
@@ -256,6 +257,8 @@ export function QuestionDetail({
 }) {
   const {
     addComment,
+    editComment,
+    deleteComment,
     toggleHelpful,
     acceptAnswer,
     setQuestionStatus,
@@ -264,7 +267,8 @@ export function QuestionDetail({
   const q = db.questions.find((x) => x.id === qid),
     [error, setError] = useState(""),
     [busy, setBusy] = useState(false),
-    [replyTarget, setReplyTarget] = useState<string | null>(null);
+    [replyTarget, setReplyTarget] = useState<string | null>(null),
+    [editingComment, setEditingComment] = useState<string | null>(null);
   if (!q)
     return (
       <div className="card">
@@ -381,30 +385,161 @@ export function QuestionDetail({
           }
           const renderComment = (comment: Comment): React.ReactNode => {
             const commentAuthor = db.users.find((x) => x.id === comment.uid);
+            const canManage = me?.id === comment.uid && !comment.deleted;
             return (
               <div className="comment-thread" key={comment.id}>
-                <div className="comment">
+                <div className={`comment ${comment.deleted ? "deleted-comment" : ""}`}>
                   <div className="comment-heading">
-                    <Link href={`/profile/${comment.uid}`}>
-                      {commentAuthor?.name ?? "EXPRT member"}
-                    </Link>
-                    <small>{relativeTime(comment.t)}</small>
+                    {comment.deleted ? (
+                      <span>[deleted]</span>
+                    ) : (
+                      <Link href={`/profile/${comment.uid}`}>
+                        {commentAuthor?.name ?? "EXPRT member"}
+                      </Link>
+                    )}
+                    <small>
+                      {relativeTime(comment.t)}
+                      {comment.edited && !comment.deleted ? " · edited" : ""}
+                    </small>
                   </div>
-                  <p>{comment.body}</p>
-                  {me && q.status !== "closed" && (
-                    <button
-                      className="comment-reply"
-                      type="button"
-                      onClick={() =>
-                        setReplyTarget(
-                          replyTarget === comment.id ? null : comment.id,
-                        )
-                      }
+                  {!comment.deleted && <p>{comment.body}</p>}
+                  {comment.imageUrl && (
+                    <a
+                      href={comment.imageUrl}
+                      target="_blank"
+                      rel="noreferrer"
+                      aria-label="Open attached comment photo"
                     >
-                      Reply
-                    </button>
+                      <img
+                        className="comment-photo"
+                        src={comment.imageUrl}
+                        alt={`Photo attached by ${commentAuthor?.name ?? "EXPRT member"}`}
+                      />
+                    </a>
                   )}
+                  <div className="comment-actions">
+                    {canManage && (
+                      <>
+                        <button
+                          className="comment-reply"
+                          type="button"
+                          onClick={() =>
+                            setEditingComment(
+                              editingComment === comment.id ? null : comment.id,
+                            )
+                          }
+                        >
+                          Edit
+                        </button>
+                        <button
+                          className="comment-reply comment-delete"
+                          type="button"
+                          onClick={async () => {
+                            if (
+                              !window.confirm(
+                                "Delete this comment? Replies will remain in the thread.",
+                              )
+                            )
+                              return;
+                            try {
+                              await deleteComment(comment.id);
+                              toast("Comment deleted.");
+                            } catch (cause) {
+                              toast(errorMessage(cause));
+                            }
+                          }}
+                        >
+                          Delete
+                        </button>
+                      </>
+                    )}
+                    {me && q.status !== "closed" && (
+                      <button
+                        className="comment-reply"
+                        type="button"
+                        onClick={() =>
+                          setReplyTarget(
+                            replyTarget === comment.id ? null : comment.id,
+                          )
+                        }
+                      >
+                        Reply
+                      </button>
+                    )}
+                  </div>
                 </div>
+                {editingComment === comment.id && canManage && (
+                  <form
+                    className="comment-edit-form"
+                    onSubmit={async (event) => {
+                      event.preventDefault();
+                      const form = event.currentTarget;
+                      const values = new FormData(form);
+                      const body = String(values.get("body")).trim();
+                      const file = values.get("photo");
+                      const photo =
+                        file instanceof File && file.size > 0 ? file : null;
+                      if (!body) return;
+                      if (photo) {
+                        const message = photoValidationError(photo);
+                        if (message) {
+                          toast(message);
+                          return;
+                        }
+                      }
+                      try {
+                        await editComment(
+                          comment.id,
+                          body,
+                          photo,
+                          !!values.get("removePhoto"),
+                        );
+                        setEditingComment(null);
+                        toast("Comment updated.");
+                      } catch (cause) {
+                        toast(errorMessage(cause));
+                      }
+                    }}
+                  >
+                    <textarea
+                      name="body"
+                      aria-label="Edit comment"
+                      defaultValue={comment.body}
+                      maxLength={300}
+                      required
+                    />
+                    {comment.imageUrl && (
+                      <label className="row comment-photo-remove">
+                        <input type="checkbox" name="removePhoto" />
+                        Remove current photo
+                      </label>
+                    )}
+                    <label className="comment-photo-picker">
+                      <span>
+                        {comment.imageUrl ? "Replace photo" : "Attach photo"}
+                      </span>
+                      <input
+                        aria-label="Choose a replacement comment photo"
+                        type="file"
+                        name="photo"
+                        accept="image/jpeg,image/png,image/webp"
+                      />
+                    </label>
+                    <small>
+                      Leave the photo blank to keep the current one.
+                    </small>
+                    <div className="row">
+                      <button className="btn ghost sm">Save changes</button>
+                      <button
+                        className="btn ghost sm"
+                        type="button"
+                        onClick={() => setEditingComment(null)}
+                      >
+                        Cancel
+                      </button>
+                    </div>
+                  </form>
+                )}
                 {replyTarget === comment.id && me && q.status !== "closed" && (
                   <form
                     className="row comment-reply-form"
@@ -414,10 +549,21 @@ export function QuestionDetail({
                       const input = form.elements.namedItem(
                         "reply",
                       ) as HTMLInputElement;
+                      const photoInput = form.elements.namedItem(
+                        "photo",
+                      ) as HTMLInputElement;
+                      const photo = photoInput.files?.[0] ?? null;
                       const body = input.value.trim();
                       if (!body) return;
+                      if (photo) {
+                        const message = photoValidationError(photo);
+                        if (message) {
+                          toast(message);
+                          return;
+                        }
+                      }
                       try {
-                        await addComment(a.id, body, comment.id);
+                        await addComment(a.id, body, comment.id, photo);
                         setReplyTarget(null);
                         toast("Reply added.");
                       } catch (cause) {
@@ -432,6 +578,15 @@ export function QuestionDetail({
                       maxLength={300}
                       required
                     />
+                    <label className="comment-photo-picker">
+                      <span>Attach photo</span>
+                      <input
+                        aria-label="Attach a photo to your reply"
+                        type="file"
+                        name="photo"
+                        accept="image/jpeg,image/png,image/webp"
+                      />
+                    </label>
                     <button className="btn ghost sm">Reply</button>
                     <button
                       className="btn ghost sm"
@@ -519,11 +674,22 @@ export function QuestionDetail({
                         input = f.elements.namedItem(
                           "comment",
                         ) as HTMLInputElement,
+                        photoInput = f.elements.namedItem(
+                          "photo",
+                        ) as HTMLInputElement,
+                        photo = photoInput.files?.[0] ?? null,
                         body = input.value.trim();
                       if (!body) return;
+                      if (photo) {
+                        const message = photoValidationError(photo);
+                        if (message) {
+                          toast(message);
+                          return;
+                        }
+                      }
                       try {
-                        await addComment(a.id, body);
-                        input.value = "";
+                        await addComment(a.id, body, null, photo);
+                        f.reset();
                       } catch (cause) {
                         toast(errorMessage(cause));
                       }
@@ -536,6 +702,18 @@ export function QuestionDetail({
                       maxLength={300}
                       required
                     />
+                    <label className="comment-photo-picker">
+                      <span>Attach photo</span>
+                      <input
+                        aria-label="Attach a photo to your comment"
+                        type="file"
+                        name="photo"
+                        accept="image/jpeg,image/png,image/webp"
+                      />
+                    </label>
+                    <small className="comment-photo-hint">
+                      JPG, PNG, or WebP, up to 5 MB.
+                    </small>
                     <button className="btn ghost sm">Comment</button>
                   </form>
                 )}

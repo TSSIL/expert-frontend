@@ -6,6 +6,85 @@ const millis = (value: string | null) =>
 const fail = (error: { message: string } | null) => {
   if (error) throw new Error(error.message);
 };
+const PHOTO_BUCKET = "community-photos";
+const PHOTO_TYPES: Record<string, string> = {
+  "image/jpeg": "jpg",
+  "image/png": "png",
+  "image/webp": "webp",
+};
+export const MAX_PHOTO_BYTES = 5 * 1024 * 1024;
+
+export function photoValidationError(file: File) {
+  if (!PHOTO_TYPES[file.type]) return "Choose a JPG, PNG, or WebP photo.";
+  if (file.size > MAX_PHOTO_BYTES) return "Photos must be 5 MB or smaller.";
+  return "";
+}
+
+function photoPublicUrl(client: SupabaseClient, path: string | null) {
+  return path
+    ? client.storage.from(PHOTO_BUCKET).getPublicUrl(path).data.publicUrl
+    : null;
+}
+
+async function uploadPhoto(
+  client: SupabaseClient,
+  userId: string,
+  area: "avatars" | "comments",
+  file: File,
+) {
+  const validationError = photoValidationError(file);
+  if (validationError) throw new Error(validationError);
+  const extension = PHOTO_TYPES[file.type];
+  const path = `${userId}/${area}/${crypto.randomUUID()}.${extension}`;
+  const { error } = await client.storage.from(PHOTO_BUCKET).upload(path, file, {
+    cacheControl: "3600",
+    contentType: file.type,
+    upsert: false,
+  });
+  fail(error);
+  return path;
+}
+
+export async function saveProfilePhoto(
+  client: SupabaseClient,
+  userId: string,
+  file: File,
+) {
+  const { data: current, error: currentError } = await client
+    .from("profiles")
+    .select("avatar_path")
+    .eq("id", userId)
+    .single();
+  fail(currentError);
+  if (!current) throw new Error("Profile not found.");
+  const path = await uploadPhoto(client, userId, "avatars", file);
+  const { error } = await client
+    .from("profiles")
+    .update({ avatar_path: path, updated_at: new Date().toISOString() })
+    .eq("id", userId);
+  if (error) {
+    await client.storage.from(PHOTO_BUCKET).remove([path]);
+    throw new Error(error.message);
+  }
+  if (current.avatar_path)
+    await client.storage.from(PHOTO_BUCKET).remove([current.avatar_path]);
+}
+
+export function uploadCommentPhoto(
+  client: SupabaseClient,
+  userId: string,
+  file: File,
+) {
+  return uploadPhoto(client, userId, "comments", file);
+}
+
+export async function removeCommunityPhoto(
+  client: SupabaseClient,
+  path: string,
+) {
+  const { error } = await client.storage.from(PHOTO_BUCKET).remove([path]);
+  fail(error);
+}
 
 export async function loadCommunity(
   client: SupabaseClient,
@@ -28,7 +107,9 @@ export async function loadCommunity(
       .from("categories")
       .select("id,industry_id,name,sort_order")
       .order("sort_order"),
-    client.from("profiles").select("id,full_name,designation,organisation,bio"),
+    client
+      .from("profiles")
+      .select("id,full_name,designation,organisation,bio,avatar_path"),
     client.from("profile_industries").select("profile_id,industry_id"),
     client.from("profile_skills").select("profile_id,skill"),
     client
@@ -43,7 +124,9 @@ export async function loadCommunity(
       .order("created_at"),
     client
       .from("comments")
-      .select("id,answer_id,parent_comment_id,author_id,body,created_at")
+      .select(
+        "id,answer_id,parent_comment_id,author_id,body,image_path,created_at,updated_at,deleted_at",
+      )
       .order("created_at"),
     client.from("answer_reactions").select("answer_id,user_id,reaction"),
     client
@@ -91,10 +174,11 @@ export async function loadCommunity(
   const users: User[] = (profileResult.data ?? []).map((row) => ({
     id: row.id,
     name: row.full_name,
-    email: row.id === authUser?.id ? (authUser.email ?? "") : "",
+    email: authUser && row.id === authUser.id ? (authUser.email ?? "") : "",
     designation: row.designation ?? "",
     org: row.organisation ?? "",
     bio: row.bio ?? "",
+    avatarUrl: photoPublicUrl(client, row.avatar_path),
     industries: profileIndustries.get(row.id) ?? [],
     skills: profileSkills.get(row.id) ?? [],
   }));
@@ -120,8 +204,15 @@ export async function loadCommunity(
         id: comment.id,
         parentId: comment.parent_comment_id,
         uid: comment.author_id,
-        body: comment.body,
+        body: comment.deleted_at ? "[deleted]" : comment.body,
         t: millis(comment.created_at),
+        edited:
+          new Date(comment.updated_at).getTime() >
+          new Date(comment.created_at).getTime() + 1000,
+        deleted: !!comment.deleted_at,
+        imageUrl: comment.deleted_at
+          ? null
+          : photoPublicUrl(client, comment.image_path),
       })),
   }));
   const questions: Question[] = questionRows.map((row) => ({
@@ -169,6 +260,7 @@ export async function createQuestion(
     .eq("name", question.industry)
     .single();
   fail(industryError);
+  if (!industry) throw new Error("The selected industry was not found.");
   const { data: category, error: categoryError } = await client
     .from("categories")
     .select("id,industry_id")
@@ -176,6 +268,7 @@ export async function createQuestion(
     .eq("name", question.category)
     .single();
   fail(categoryError);
+  if (!category) throw new Error("The selected category was not found.");
   if (category.industry_id !== industry.id)
     throw new Error("Choose a category from the selected industry.");
   const { data, error } = await client
@@ -192,6 +285,7 @@ export async function createQuestion(
     .select("id")
     .single();
   fail(error);
+  if (!data) throw new Error("Question could not be created.");
   return data.id as string;
 }
 

@@ -1,13 +1,15 @@
 "use client";
+/* eslint-disable @next/next/no-img-element -- User photos are served directly from the Supabase Storage CDN. */
 import { useState } from "react";
 import { useRouter } from "next/navigation";
 import { initials } from "@/lib/data";
-import { errorMessage } from "@/lib/repository";
+import { errorMessage, photoValidationError } from "@/lib/repository";
 import type { Database, Industry, Taxonomy, User } from "@/lib/types";
 import { Field, QuestionCard } from "./Shared";
 export function ProfileSetup({
   me,
   saveProfile,
+  saveAvatar,
   taxonomy,
   toast,
   router,
@@ -19,6 +21,7 @@ export function ProfileSetup({
       "name" | "designation" | "org" | "bio" | "industries" | "skills"
     >,
   ) => Promise<void>;
+  saveAvatar: (file: File) => Promise<void>;
   taxonomy: Taxonomy;
   toast: (s: string) => void;
   router: ReturnType<typeof useRouter>;
@@ -30,6 +33,7 @@ export function ProfileSetup({
       me={me}
       setup
       saveProfile={saveProfile}
+      saveAvatar={saveAvatar}
       taxonomy={taxonomy}
       done={() => {
         toast("Profile saved.");
@@ -42,6 +46,7 @@ function ProfileEditor({
   me,
   setup,
   saveProfile,
+  saveAvatar,
   taxonomy,
   done,
 }: {
@@ -53,12 +58,14 @@ function ProfileEditor({
       "name" | "designation" | "org" | "bio" | "industries" | "skills"
     >,
   ) => Promise<void>;
+  saveAvatar: (file: File) => Promise<void>;
   taxonomy: Taxonomy;
   done: () => void;
 }) {
   const [inds, setInds] = useState<Industry[]>(me.industries),
     [error, setError] = useState(""),
-    [busy, setBusy] = useState(false);
+    [busy, setBusy] = useState(false),
+    [photo, setPhoto] = useState<File | null>(null);
   const pct = Math.round(
     ([
       me.name,
@@ -97,6 +104,10 @@ function ProfileEditor({
           }
           setBusy(true);
           try {
+            if (photo) {
+              await saveAvatar(photo);
+              setPhoto(null);
+            }
             await saveProfile({
               name,
               designation: String(fd.get("designation")),
@@ -116,6 +127,35 @@ function ProfileEditor({
           }
         }}
       >
+        <div className="profile-photo-control">
+          <span className="av lg">
+              {me.avatarUrl ? (
+              <img src={me.avatarUrl} alt={`${me.name} profile photo`} />
+            ) : (
+              initials(me.name)
+            )}
+          </span>
+          <Field label="Profile photo">
+            <input
+              type="file"
+              accept="image/jpeg,image/png,image/webp"
+              onChange={(event) => {
+                const file = event.currentTarget.files?.[0] ?? null;
+                if (!file) return;
+                const message = photoValidationError(file);
+                if (message) {
+                  setError(message);
+                  event.currentTarget.value = "";
+                  return;
+                }
+                setError("");
+                setPhoto(file);
+              }}
+            />
+            <small>JPG, PNG, or WebP. Maximum size: 5 MB.</small>
+            {photo && <small>Selected: {photo.name}</small>}
+          </Field>
+        </div>
         <Field label="Full name">
           <input name="name" defaultValue={me.name} required />
         </Field>
@@ -168,6 +208,7 @@ export function ProfilePage({
   db,
   me,
   saveProfile,
+  saveAvatar,
   taxonomy,
   toast,
 }: {
@@ -180,6 +221,7 @@ export function ProfilePage({
       "name" | "designation" | "org" | "bio" | "industries" | "skills"
     >,
   ) => Promise<void>;
+  saveAvatar: (file: File) => Promise<void>;
   taxonomy: Taxonomy;
   toast: (s: string) => void;
 }) {
@@ -200,7 +242,13 @@ export function ProfilePage({
       <section className="main-col">
         <div className="card">
           <div className="member">
-            <span className="av lg">{initials(u.name)}</span>
+            <span className="av lg">
+              {u.avatarUrl ? (
+                <img src={u.avatarUrl} alt={`${u.name} profile photo`} />
+              ) : (
+                initials(u.name)
+              )}
+            </span>
             <div>
               <h1 className="profile-name">{u.name}</h1>
               <p className="muted profile-subtitle">
@@ -228,6 +276,7 @@ export function ProfilePage({
             <ProfileEditor
               me={u}
               saveProfile={saveProfile}
+              saveAvatar={saveAvatar}
               taxonomy={taxonomy}
               done={() => toast("Profile saved.")}
             />

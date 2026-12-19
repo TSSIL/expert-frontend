@@ -6,6 +6,7 @@ export type User = {
   designation: string;
   org: string;
   bio: string;
+  avatarUrl: string | null;
   industries: Industry[];
   skills: string[];
 };
@@ -39,6 +40,9 @@ export type Comment = {
   uid: string;
   body: string;
   t: number;
+  edited: boolean;
+  deleted: boolean;
+  imageUrl: string | null;
 };
 export type Report = {
   id: string;

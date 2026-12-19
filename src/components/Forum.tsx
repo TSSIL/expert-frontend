@@ -1,7 +1,7 @@
 "use client";
 import Link from "next/link";
-import { usePathname, useRouter } from "next/navigation";
-import { useEffect, useMemo, useState } from "react";
+import { usePathname, useRouter, useSearchParams } from "next/navigation";
+import { useMemo, useState } from "react";
 import { useApp } from "./AppShell";
 import { QuestionCard } from "./Shared";
 import { AuthPage } from "./AuthPage";
@@ -17,17 +17,16 @@ export function Forum() {
       addQuestion,
       addAnswer,
       saveProfile,
+      saveAvatar,
       taxonomy,
     } = useApp(),
     pathname = usePathname(),
+    searchParams = useSearchParams(),
     router = useRouter();
   const [filter, setFilter] = useState("All"),
     [sort, setSort] = useState("latest"),
-    [query, setQuery] = useState(""),
     [showMore, setShowMore] = useState(false);
-  useEffect(() => {
-    setQuery(new URLSearchParams(window.location.search).get("q") || "");
-  }, [pathname]);
+  const query = searchParams.get("q") || "";
   const searched = query.trim().toLowerCase();
   const questions = useMemo(() => {
     let list = db.questions.filter(
@@ -85,6 +84,7 @@ export function Forum() {
       <ProfileSetup
         me={me}
         saveProfile={saveProfile}
+        saveAvatar={saveAvatar}
         taxonomy={taxonomy}
         toast={toast}
         router={router}
@@ -97,6 +97,7 @@ export function Forum() {
         db={db}
         me={me}
         saveProfile={saveProfile}
+        saveAvatar={saveAvatar}
         taxonomy={taxonomy}
         toast={toast}
       />
@@ -151,7 +152,6 @@ export function Forum() {
               <button
                 className="btn ghost sm"
                 onClick={() => {
-                  setQuery("");
                   router.replace("/");
                 }}
               >
