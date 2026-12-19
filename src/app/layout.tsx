@@ -1,4 +1,5 @@
 import type { Metadata } from "next";
+import { Suspense } from "react";
 import "./globals.css";
 import { AppShell } from "@/components/AppShell";
 import { EMPTY_DATABASE, EMPTY_TAXONOMY } from "@/lib/types";
@@ -41,7 +42,9 @@ export default async function RootLayout({
           initialTaxonomy={initialTaxonomy}
           initialError={initialError}
         >
-          {children}
+          <Suspense fallback={<div className="card">Loading EXPRT…</div>}>
+            {children}
+          </Suspense>
         </AppShell>
       </body>
     </html>
