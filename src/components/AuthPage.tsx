@@ -15,7 +15,6 @@ export function AuthPage({
   router: ReturnType<typeof useRouter>;
 }) {
   const { signIn, signUp, toast } = useApp();
-  const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
   const [emailSent, setEmailSent] = useState(false);
 
@@ -47,7 +46,6 @@ export function AuthPage({
               onSubmit={async (event) => {
                 event.preventDefault();
                 setBusy(true);
-                setError("");
                 const values = new FormData(event.currentTarget),
                   email = String(values.get("email")).trim().toLowerCase(),
                   password = String(values.get("password"));
@@ -59,7 +57,7 @@ export function AuthPage({
                   );
                   router.push(next?.startsWith("/") ? next : "/");
                 } catch (cause) {
-                  setError(errorMessage(cause));
+                  toast(errorMessage(cause), "error");
                 } finally {
                   setBusy(false);
                 }
@@ -82,11 +80,6 @@ export function AuthPage({
                   autoComplete="current-password"
                 />
               </Field>
-              {error && (
-                <p role="alert" className="error">
-                  {error}
-                </p>
-              )}
               <div className="row">
                 <button className="btn" disabled={busy}>
                   {busy ? "Logging in…" : "Log in"}
@@ -109,7 +102,6 @@ export function AuthPage({
               onSubmit={async (event) => {
                 event.preventDefault();
                 setBusy(true);
-                setError("");
                 const values = new FormData(event.currentTarget),
                   name = String(values.get("name")).trim(),
                   email = String(values.get("email")).trim().toLowerCase(),
@@ -119,8 +111,9 @@ export function AuthPage({
                   !/[a-z]/i.test(password) ||
                   !/[0-9]/.test(password)
                 ) {
-                  setError(
+                  toast(
                     "Use at least 8 characters with a letter and a number.",
+                    "error",
                   );
                   setBusy(false);
                   return;
@@ -133,7 +126,7 @@ export function AuthPage({
                     router.push("/profile/setup");
                   }
                 } catch (cause) {
-                  setError(errorMessage(cause));
+                  toast(errorMessage(cause), "error");
                 } finally {
                   setBusy(false);
                 }
@@ -176,11 +169,6 @@ export function AuthPage({
                   being used for my account.
                 </span>
               </label>
-              {error && (
-                <p role="alert" className="error">
-                  {error}
-                </p>
-              )}
               <div className="row">
                 <button className="btn" disabled={busy}>
                   {busy ? "Creating account…" : "Create account"}

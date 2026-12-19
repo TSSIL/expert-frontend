@@ -4,7 +4,7 @@ import { useState } from "react";
 import { useRouter } from "next/navigation";
 import { initials } from "@/lib/data";
 import { errorMessage, photoValidationError } from "@/lib/repository";
-import type { Database, Industry, Taxonomy, User } from "@/lib/types";
+import type { Database, Industry, Taxonomy, ToastKind, User } from "@/lib/types";
 import { Field, QuestionCard } from "./Shared";
 export function ProfileSetup({
   me,
@@ -23,7 +23,7 @@ export function ProfileSetup({
   ) => Promise<void>;
   saveAvatar: (file: File) => Promise<void>;
   taxonomy: Taxonomy;
-  toast: (s: string) => void;
+  toast: (s: string, kind?: ToastKind) => void;
   router: ReturnType<typeof useRouter>;
 }) {
   if (!me)
@@ -35,6 +35,7 @@ export function ProfileSetup({
       saveProfile={saveProfile}
       saveAvatar={saveAvatar}
       taxonomy={taxonomy}
+      toast={toast}
       done={() => {
         toast("Profile saved.");
         router.push("/");
@@ -48,6 +49,7 @@ function ProfileEditor({
   saveProfile,
   saveAvatar,
   taxonomy,
+  toast,
   done,
 }: {
   me: User;
@@ -60,10 +62,10 @@ function ProfileEditor({
   ) => Promise<void>;
   saveAvatar: (file: File) => Promise<void>;
   taxonomy: Taxonomy;
+  toast: (s: string, kind?: ToastKind) => void;
   done: () => void;
 }) {
   const [inds, setInds] = useState<Industry[]>(me.industries),
-    [error, setError] = useState(""),
     [busy, setBusy] = useState(false),
     [photo, setPhoto] = useState<File | null>(null);
   const pct = Math.round(
@@ -95,11 +97,11 @@ function ProfileEditor({
           const fd = new FormData(e.currentTarget),
             name = String(fd.get("name")).trim();
           if (!name) {
-            setError("Enter your name.");
+            toast("Enter your name.", "error");
             return;
           }
           if (setup && !inds.length) {
-            setError("Select at least one industry.");
+            toast("Select at least one industry.", "error");
             return;
           }
           setBusy(true);
@@ -121,7 +123,7 @@ function ProfileEditor({
             });
             done();
           } catch (cause) {
-            setError(errorMessage(cause));
+            toast(errorMessage(cause), "error");
           } finally {
             setBusy(false);
           }
@@ -144,11 +146,10 @@ function ProfileEditor({
                 if (!file) return;
                 const message = photoValidationError(file);
                 if (message) {
-                  setError(message);
+                  toast(message, "error");
                   event.currentTarget.value = "";
                   return;
                 }
-                setError("");
                 setPhoto(file);
               }}
             />
@@ -195,7 +196,6 @@ function ProfileEditor({
           <input name="skills" defaultValue={me.skills.join(", ")} />
           <small>Separate with commas.</small>
         </Field>
-        {error && <p className="error">{error}</p>}
         <button className="btn" disabled={busy}>
           {busy ? "Saving…" : setup ? "Save and continue" : "Save profile"}
         </button>
@@ -223,7 +223,7 @@ export function ProfilePage({
   ) => Promise<void>;
   saveAvatar: (file: File) => Promise<void>;
   taxonomy: Taxonomy;
-  toast: (s: string) => void;
+  toast: (s: string, kind?: ToastKind) => void;
 }) {
   const u = db.users.find((x) => x.id === uid);
   if (!u)
@@ -278,6 +278,7 @@ export function ProfilePage({
               saveProfile={saveProfile}
               saveAvatar={saveAvatar}
               taxonomy={taxonomy}
+              toast={toast}
               done={() => toast("Profile saved.")}
             />
           </div>

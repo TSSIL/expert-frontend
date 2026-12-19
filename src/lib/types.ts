@@ -1,4 +1,5 @@
 export type Industry = string;
+export type ToastKind = "success" | "error" | "warning" | "info";
 export type User = {
   id: string;
   name: string;

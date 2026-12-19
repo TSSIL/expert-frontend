@@ -505,15 +505,117 @@ label {
 }
 .toast {
   position: fixed;
-  z-index: 50;
+  z-index: 100;
   bottom: var(--size-24);
   left: 50%;
   transform: translateX(-50%);
   background: var(--card);
   border: var(--size-1) solid var(--teal);
   border-radius: var(--size-8);
-  padding: var(--size-10) var(--size-18);
+  padding: var(--size-10) var(--size-12);
   box-shadow: 0 var(--size-12) var(--size-30) var(--shadow-toast);
+  display: flex;
+  align-items: center;
+  gap: var(--size-10);
+  width: max-content;
+  max-width: min(calc(100vw - var(--size-32)), var(--size-560));
+}
+.toast-error {
+  border-color: var(--red);
+}
+.toast-warning {
+  border-color: var(--orange);
+}
+.toast-success {
+  border-color: var(--green);
+}
+.toast-info {
+  border-color: var(--blue);
+}
+.toast-icon {
+  display: grid;
+  place-items: center;
+  width: var(--size-24);
+  height: var(--size-24);
+  flex: none;
+  border: var(--size-1) solid currentColor;
+  border-radius: 50%;
+  font-weight: 800;
+}
+.toast-error .toast-icon {
+  color: var(--red);
+}
+.toast-warning .toast-icon {
+  color: var(--orange);
+}
+.toast-success .toast-icon {
+  color: var(--green);
+}
+.toast-info .toast-icon {
+  color: var(--blue);
+}
+.toast-dismiss {
+  border: 0;
+  padding: 0 var(--size-4);
+  background: transparent;
+  color: var(--muted);
+  font-size: var(--size-20);
+  line-height: 1;
+}
+.toast-dismiss:hover {
+  color: var(--text);
+}
+.btn.warning {
+  background: var(--orange);
+  border-color: var(--orange);
+  color: var(--navy);
+}
+.btn.warning:hover {
+  background: var(--gold);
+  border-color: var(--gold);
+}
+.confirm-backdrop {
+  position: fixed;
+  inset: 0;
+  z-index: 110;
+  display: grid;
+  place-items: center;
+  padding: var(--size-20);
+  background: var(--overlay-backdrop);
+  backdrop-filter: blur(var(--size-4));
+}
+.confirm-dialog {
+  width: min(100%, var(--size-560));
+  padding: var(--size-24);
+  border: var(--size-1) solid var(--line);
+  border-radius: var(--size-14);
+  background: var(--card);
+  box-shadow: 0 var(--size-16) var(--size-64) var(--shadow-toast);
+}
+.confirm-icon {
+  display: grid;
+  place-items: center;
+  width: var(--size-34);
+  height: var(--size-34);
+  margin-bottom: var(--size-12);
+  border: var(--size-2) solid var(--orange);
+  border-radius: 50%;
+  color: var(--orange);
+  font-weight: 800;
+}
+.confirm-danger .confirm-icon {
+  border-color: var(--red);
+  color: var(--red);
+}
+.confirm-dialog h2 {
+  margin-bottom: var(--size-8);
+}
+.confirm-dialog p {
+  color: var(--muted);
+}
+.confirm-actions {
+  justify-content: flex-end;
+  margin-top: var(--size-20);
 }
 .footer {
   background: var(--deep);

@@ -11,7 +11,13 @@ import {
   useState,
 } from "react";
 import type { User as AuthUser } from "@supabase/supabase-js";
-import type { Database, Question, Taxonomy, User } from "@/lib/types";
+import type {
+  Database,
+  Question,
+  Taxonomy,
+  ToastKind,
+  User,
+} from "@/lib/types";
 import { initials } from "@/lib/data";
 import { createClient } from "@/lib/supabase/client";
 import {
@@ -24,13 +30,24 @@ import {
   uploadCommentPhoto,
 } from "@/lib/repository";
 
+type NoticeKind = ToastKind;
+type ConfirmOptions = {
+  title: string;
+  message: string;
+  confirmLabel?: string;
+  intent?: "warning" | "danger";
+};
+type PendingConfirmation = ConfirmOptions & { resolve: (confirmed: boolean) => void };
+let nextNoticeId = 0;
+
 type ContextValue = {
   db: Database;
   me: User | null;
   taxonomy: Taxonomy;
   ready: boolean;
   dataError: string;
-  toast: (message: string) => void;
+  toast: (message: string, kind?: NoticeKind) => void;
+  confirm: (options: ConfirmOptions) => Promise<boolean>;
   refresh: () => Promise<void>;
   saveProfile: (
     profile: Pick<
@@ -93,18 +110,39 @@ export function AppShell({
   const [taxonomy, setTaxonomy] = useState<Taxonomy>(initialTaxonomy);
   const [authUser, setAuthUser] = useState<AuthUser | null>(null);
   const [ready, setReady] = useState(true);
-  const [dataError, setDataError] = useState(
+  const initialConnectionError =
     initialError ||
-      (client
-        ? ""
-        : "Add NEXT_PUBLIC_SUPABASE_URL and NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY to frontend/.env.local to connect the app."),
+    (client
+      ? ""
+      : "Add NEXT_PUBLIC_SUPABASE_URL and NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY to frontend/.env.local to connect the app.");
+  const [dataError, setDataError] = useState(initialConnectionError);
+  const [notice, setNotice] = useState<{
+    id: number;
+    message: string;
+    kind: NoticeKind;
+  } | null>(
+    initialConnectionError
+      ? { id: 0, message: initialConnectionError, kind: "error" }
+      : null,
   );
-  const [message, setMessage] = useState("");
+  const [confirmation, setConfirmation] = useState<PendingConfirmation | null>(null);
+  const toast = useCallback((text: string, kind: NoticeKind = "success") => {
+    const id = ++nextNoticeId;
+    setNotice({ id, message: text, kind });
+    setTimeout(
+      () => setNotice((current) => (current?.id === id ? null : current)),
+      kind === "error" ? 7000 : kind === "warning" ? 5500 : 3500,
+    );
+  }, []);
   const load = useCallback(
     async (user: AuthUser | null) => {
       if (!client) {
         setDataError(
           "Add NEXT_PUBLIC_SUPABASE_URL and NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY to frontend/.env.local to connect the app.",
+        );
+        toast(
+          "Add NEXT_PUBLIC_SUPABASE_URL and NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY to frontend/.env.local to connect the app.",
+          "error",
         );
         setReady(true);
         return;
@@ -114,13 +152,17 @@ export function AppShell({
         setDb(result.db);
         setTaxonomy(result.taxonomy);
         setDataError("");
+        setNotice((current) =>
+          current?.message === initialError ? null : current,
+        );
       } catch (error) {
         setDataError(errorMessage(error));
+        toast(errorMessage(error), "error");
       } finally {
         setReady(true);
       }
     },
-    [client],
+    [client, initialError, toast],
   );
   useEffect(() => {
     let active = true;
@@ -146,10 +188,28 @@ export function AppShell({
       subscription.unsubscribe();
     };
   }, [client, load]);
-  const toast = useCallback((text: string) => {
-    setMessage(text);
-    window.setTimeout(() => setMessage(""), 2800);
-  }, []);
+  const confirm = useCallback(
+    (options: ConfirmOptions) =>
+      new Promise<boolean>((resolve) => {
+        const pending = { ...options, resolve };
+        setConfirmation(pending);
+      }),
+    [],
+  );
+  const resolveConfirmation = useCallback((confirmed: boolean) => {
+    const pending = confirmation;
+    if (!pending) return;
+    setConfirmation(null);
+    pending.resolve(confirmed);
+  }, [confirmation]);
+  useEffect(() => {
+    if (!confirmation) return;
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.key === "Escape") resolveConfirmation(false);
+    };
+    window.addEventListener("keydown", onKeyDown);
+    return () => window.removeEventListener("keydown", onKeyDown);
+  }, [confirmation, resolveConfirmation]);
   const refresh = useCallback(async () => {
     if (!client) throw new Error("Supabase is not configured.");
     await load(authUser);
@@ -173,6 +233,7 @@ export function AppShell({
       ready,
       dataError,
       toast,
+      confirm,
       refresh,
       saveProfile: async (profile) => {
         const user = requireUser();
@@ -295,7 +356,7 @@ export function AppShell({
             try {
               await removeCommunityPhoto(api, newImagePath);
             } catch {
-              toast("The new photo could not be attached; cleanup also failed.");
+              toast("The new photo could not be attached; cleanup also failed.", "warning");
             }
           }
           if (error) throw error;
@@ -310,7 +371,7 @@ export function AppShell({
           try {
             await removeCommunityPhoto(api, current.image_path);
           } catch {
-            toast("Comment updated, but its previous photo could not be removed.");
+            toast("Comment updated, but its previous photo could not be removed.", "warning");
           }
         }
         await load(user);
@@ -341,7 +402,7 @@ export function AppShell({
           try {
             await removeCommunityPhoto(api, current.image_path);
           } catch {
-            toast("Comment deleted, but its photo could not be removed.");
+            toast("Comment deleted, but its photo could not be removed.", "warning");
           }
         }
         await load(user);
@@ -397,7 +458,7 @@ export function AppShell({
         if (error) throw error;
       },
     };
-  }, [db, authUser, taxonomy, ready, dataError, toast, refresh, load, client]);
+  }, [db, authUser, taxonomy, ready, dataError, toast, confirm, refresh, load, client]);
   return (
     <Context.Provider value={value}>
       <header className="top">
@@ -436,7 +497,7 @@ export function AppShell({
                   onClick={() =>
                     void value
                       .signOut()
-                      .catch((error) => toast(errorMessage(error)))
+                      .catch((error) => toast(errorMessage(error), "error"))
                   }
                 >
                   Log out
@@ -456,11 +517,6 @@ export function AppShell({
         </div>
       </header>
       <main id="main" className="wrap main-content">
-        {value.dataError && (
-          <div className="callout priv" role="alert">
-            <b>Backend connection:</b> {value.dataError}
-          </div>
-        )}
         {children}
       </main>
       <footer className="footer">
@@ -480,9 +536,58 @@ export function AppShell({
           </p>
         </div>
       </footer>
-      {message && (
-        <div className="toast" role="status" aria-live="polite">
-          {message}
+      {notice && (
+        <div
+          className={`toast toast-${notice.kind}`}
+          role={notice.kind === "error" || notice.kind === "warning" ? "alert" : "status"}
+          aria-live={notice.kind === "error" || notice.kind === "warning" ? "assertive" : "polite"}
+        >
+          <span className="toast-icon" aria-hidden="true">
+            {notice.kind === "error" ? "!" : notice.kind === "warning" ? "⚠" : notice.kind === "success" ? "✓" : "i"}
+          </span>
+          <span>{notice.message}</span>
+          <button
+            className="toast-dismiss"
+            type="button"
+            aria-label="Dismiss notification"
+            onClick={() => setNotice(null)}
+          >
+            ×
+          </button>
+        </div>
+      )}
+      {confirmation && (
+        <div className="confirm-backdrop">
+          <section
+            className={`confirm-dialog confirm-${confirmation.intent ?? "warning"}`}
+            role="alertdialog"
+            aria-modal="true"
+            aria-labelledby="confirm-title"
+            aria-describedby="confirm-message"
+          >
+            <span className="confirm-icon" aria-hidden="true">
+              {confirmation.intent === "danger" ? "!" : "⚠"}
+            </span>
+            <h2 id="confirm-title">{confirmation.title}</h2>
+            <p id="confirm-message">{confirmation.message}</p>
+            <div className="row confirm-actions">
+              <button
+                className="btn ghost"
+                type="button"
+                onClick={() => resolveConfirmation(false)}
+              >
+                Cancel
+              </button>
+              <button
+                className={`btn ${confirmation.intent === "danger" ? "danger" : "warning"}`}
+                type="button"
+                autoFocus
+                onClick={() => resolveConfirmation(true)}
+              >
+                {confirmation.confirmLabel ?? "Continue"}
+              </button>
+            </div>
+          </section>
         </div>
       )}
     </Context.Provider>

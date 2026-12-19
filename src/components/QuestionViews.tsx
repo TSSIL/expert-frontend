@@ -11,6 +11,7 @@ import type {
   Industry,
   Question,
   Taxonomy,
+  ToastKind,
   User,
 } from "@/lib/types";
 import { useApp } from "./AppShell";
@@ -32,13 +33,12 @@ export function AskPage({
       "industry" | "category" | "title" | "body" | "tags" | "urgency"
     >,
   ) => Promise<string>;
-  toast: (s: string) => void;
+  toast: (s: string, kind?: ToastKind) => void;
   goLogin: () => void;
 }) {
   const router = useRouter(),
     [industry, setIndustry] = useState<Industry | "">(""),
     [title, setTitle] = useState(""),
-    [error, setError] = useState(""),
     [busy, setBusy] = useState(false);
   if (!me)
     return (
@@ -90,32 +90,35 @@ export function AskPage({
               .getAll("files")
               .filter((f): f is File => f instanceof File && f.size > 0);
           if (!industry || !category) {
-            setError("Select an industry and a technical category.");
+            toast("Select an industry and a technical category.", "error");
             return;
           }
           if (title.trim().length < 10) {
-            setError("Write a title of at least 10 characters.");
+            toast("Write a title of at least 10 characters.", "error");
             return;
           }
           if (body.length < 20) {
-            setError(
+            toast(
               "Add more detail (at least 20 characters) so others can help.",
+              "error",
             );
             return;
           }
           if (files.length > 3 || files.some((f) => f.size > 5e6)) {
-            setError("Attach up to 3 files of 5 MB or less.");
+            toast("Attach up to 3 files of 5 MB or less.", "error");
             return;
           }
           if (!fd.get("confirm")) {
-            setError(
+            toast(
               "Please confirm the question has no confidential information.",
+              "error",
             );
             return;
           }
           if (files.length) {
-            setError(
+            toast(
               "File uploads will be available after Supabase Storage is configured.",
+              "error",
             );
             return;
           }
@@ -133,7 +136,7 @@ export function AskPage({
             toast("Question published.");
             router.push(`/questions/${questionId}`);
           } catch (cause) {
-            setError(errorMessage(cause));
+            toast(errorMessage(cause), "error");
           } finally {
             setBusy(false);
           }
@@ -222,11 +225,6 @@ export function AskPage({
           <input type="checkbox" name="confirm" />
           <span>I confirm this question has no confidential information.</span>
         </label>
-        {error && (
-          <p className="error" role="alert">
-            {error}
-          </p>
-        )}
         <div className="row">
           <button className="btn" disabled={busy}>
             {busy ? "Publishing…" : "Publish question"}
@@ -251,7 +249,7 @@ export function QuestionDetail({
   qid: string;
   db: Database;
   me: User | null;
-  toast: (s: string) => void;
+  toast: (s: string, kind?: ToastKind) => void;
   addAnswer: (questionId: string, body: string) => Promise<void>;
   goLogin: () => void;
 }) {
@@ -259,13 +257,13 @@ export function QuestionDetail({
     addComment,
     editComment,
     deleteComment,
+    confirm,
     toggleHelpful,
     acceptAnswer,
     setQuestionStatus,
     reportContent,
   } = useApp();
   const q = db.questions.find((x) => x.id === qid),
-    [error, setError] = useState(""),
     [busy, setBusy] = useState(false),
     [replyTarget, setReplyTarget] = useState<string | null>(null),
     [editingComment, setEditingComment] = useState<string | null>(null);
@@ -291,12 +289,19 @@ export function QuestionDetail({
       goLogin();
       return;
     }
-    if (window.confirm("Report this content to the moderators?")) {
+    if (
+      await confirm({
+        title: "Report this content?",
+        message: "Our moderators will review this report.",
+        confirmLabel: "Report",
+        intent: "warning",
+      })
+    ) {
       try {
         await reportContent(kind, target);
         toast("Thank you. Moderators will review this report.");
       } catch (cause) {
-        toast(errorMessage(cause));
+        toast(errorMessage(cause), "error");
       }
     }
   };
@@ -339,9 +344,12 @@ export function QuestionDetail({
                 onClick={async () => {
                   if (
                     q.status !== "closed" &&
-                    !window.confirm(
-                      "Close this question? No new answers will be accepted.",
-                    )
+                    !(await confirm({
+                      title: "Close this question?",
+                      message: "No new answers will be accepted until it is reopened.",
+                      confirmLabel: "Close question",
+                      intent: "warning",
+                    }))
                   )
                     return;
                   try {
@@ -355,7 +363,7 @@ export function QuestionDetail({
                         : "Question closed.",
                     );
                   } catch (cause) {
-                    toast(errorMessage(cause));
+                    toast(errorMessage(cause), "error");
                   }
                 }}
               >
@@ -435,17 +443,19 @@ export function QuestionDetail({
                           className="comment-reply comment-delete"
                           type="button"
                           onClick={async () => {
-                            if (
-                              !window.confirm(
-                                "Delete this comment? Replies will remain in the thread.",
-                              )
-                            )
+                            if (!(await confirm({
+                                title: "Delete this comment?",
+                                message: "The comment will be removed, but replies will remain in the thread.",
+                                confirmLabel: "Delete comment",
+                                intent: "danger",
+                              }))) {
                               return;
+                            }
                             try {
                               await deleteComment(comment.id);
                               toast("Comment deleted.");
                             } catch (cause) {
-                              toast(errorMessage(cause));
+                              toast(errorMessage(cause), "error");
                             }
                           }}
                         >
@@ -479,11 +489,14 @@ export function QuestionDetail({
                       const file = values.get("photo");
                       const photo =
                         file instanceof File && file.size > 0 ? file : null;
-                      if (!body) return;
+                      if (!body) {
+                        toast("Enter a comment before saving.", "error");
+                        return;
+                      }
                       if (photo) {
                         const message = photoValidationError(photo);
                         if (message) {
-                          toast(message);
+                          toast(message, "error");
                           return;
                         }
                       }
@@ -497,7 +510,7 @@ export function QuestionDetail({
                         setEditingComment(null);
                         toast("Comment updated.");
                       } catch (cause) {
-                        toast(errorMessage(cause));
+                        toast(errorMessage(cause), "error");
                       }
                     }}
                   >
@@ -554,11 +567,14 @@ export function QuestionDetail({
                       ) as HTMLInputElement;
                       const photo = photoInput.files?.[0] ?? null;
                       const body = input.value.trim();
-                      if (!body) return;
+                      if (!body) {
+                        toast("Enter a reply before posting.", "error");
+                        return;
+                      }
                       if (photo) {
                         const message = photoValidationError(photo);
                         if (message) {
-                          toast(message);
+                          toast(message, "error");
                           return;
                         }
                       }
@@ -567,7 +583,7 @@ export function QuestionDetail({
                         setReplyTarget(null);
                         toast("Reply added.");
                       } catch (cause) {
-                        toast(errorMessage(cause));
+                        toast(errorMessage(cause), "error");
                       }
                     }}
                   >
@@ -629,13 +645,13 @@ export function QuestionDetail({
                       return;
                     }
                     if (a.uid === me.id) {
-                      toast("You cannot mark your own answer as helpful.");
+                      toast("You cannot mark your own answer as helpful.", "warning");
                       return;
                     }
                     try {
                       await toggleHelpful(a.id);
                     } catch (cause) {
-                      toast(errorMessage(cause));
+                      toast(errorMessage(cause), "error");
                     }
                   }}
                 >
@@ -649,7 +665,7 @@ export function QuestionDetail({
                         await acceptAnswer(q.id, a.id);
                         toast("Answer accepted.");
                       } catch (cause) {
-                        toast(errorMessage(cause));
+                        toast(errorMessage(cause), "error");
                       }
                     }}
                   >
@@ -679,11 +695,14 @@ export function QuestionDetail({
                         ) as HTMLInputElement,
                         photo = photoInput.files?.[0] ?? null,
                         body = input.value.trim();
-                      if (!body) return;
+                      if (!body) {
+                        toast("Enter a comment before posting.", "error");
+                        return;
+                      }
                       if (photo) {
                         const message = photoValidationError(photo);
                         if (message) {
-                          toast(message);
+                          toast(message, "error");
                           return;
                         }
                       }
@@ -691,7 +710,7 @@ export function QuestionDetail({
                         await addComment(a.id, body, null, photo);
                         f.reset();
                       } catch (cause) {
-                        toast(errorMessage(cause));
+                        toast(errorMessage(cause), "error");
                       }
                     }}
                   >
@@ -736,18 +755,17 @@ export function QuestionDetail({
                     body = (
                       f.elements.namedItem("answer") as HTMLTextAreaElement
                     ).value.trim();
-                  if (body.length < 20) {
-                    setError("Write at least 20 characters.");
+                  if (!body) {
+                    toast("Enter an answer before posting.", "error");
                     return;
                   }
                   setBusy(true);
                   try {
                     await addAnswer(q.id, body);
-                    setError("");
                     toast("Answer posted.");
                     f.reset();
                   } catch (cause) {
-                    setError(errorMessage(cause));
+                    toast(errorMessage(cause), "error");
                   } finally {
                     setBusy(false);
                   }
@@ -758,10 +776,9 @@ export function QuestionDetail({
                     name="answer"
                     placeholder="Share what worked, with steps or references where possible."
                     required
-                    minLength={20}
+                    minLength={1}
                   />
                 </Field>
-                {error && <p className="error">{error}</p>}
                 <button className="btn" disabled={busy}>
                   {busy ? "Posting…" : "Post answer"}
                 </button>
