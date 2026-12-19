@@ -101,19 +101,26 @@ function QuestionSearch({ questions }: { questions: Question[] }) {
   const [focused, setFocused] = useState(false);
   const [activeIndex, setActiveIndex] = useState(-1);
   const term = query.trim().toLocaleLowerCase();
+  const words = (value: string) =>
+    value.toLocaleLowerCase().match(/[\p{L}\p{N}]+/gu) ?? [];
   const suggestions = useMemo(() => {
-    if (!term) return [];
+    if (term.length < 2) return [];
     return questions
       .map((question) => {
         const title = question.title.toLocaleLowerCase();
-        const metadata = [question.category, question.industry, ...question.tags]
-          .join(" ")
-          .toLocaleLowerCase();
-        const body = question.body.toLocaleLowerCase();
-        const score =
-          (title.includes(term) ? 4 : 0) +
-          (metadata.includes(term) ? 2 : 0) +
-          (body.includes(term) ? 1 : 0);
+        const metadataWords = words(
+          [question.category, question.industry, ...question.tags].join(" "),
+        );
+        const titleWords = words(title);
+        const score = title.startsWith(term)
+          ? 5
+          : title.includes(term)
+            ? 4
+            : titleWords.some((word) => word.startsWith(term))
+              ? 3
+              : metadataWords.some((word) => word.startsWith(term))
+                ? 2
+                : 0;
         return { question, score };
       })
       .filter(({ score }) => score > 0)
@@ -124,7 +131,7 @@ function QuestionSearch({ questions }: { questions: Question[] }) {
       .slice(0, 6)
       .map(({ question }) => question);
   }, [questions, term]);
-  const showSuggestions = focused && term.length > 0 && suggestions.length > 0;
+  const showSuggestions = focused && term.length >= 2 && suggestions.length > 0;
 
   return (
     <form
@@ -132,6 +139,7 @@ function QuestionSearch({ questions }: { questions: Question[] }) {
       action="/"
       method="get"
       role="search"
+      autoComplete="off"
       onSubmit={(event) => {
         if (activeIndex >= 0 && suggestions[activeIndex]) {
           event.preventDefault();
@@ -149,7 +157,10 @@ function QuestionSearch({ questions }: { questions: Question[] }) {
       <div className="search-autocomplete">
         <input
           name="q"
-          type="search"
+          type="text"
+          autoComplete="off"
+          autoCapitalize="off"
+          spellCheck={false}
           value={query}
           placeholder="Search questions, tags, categories"
           aria-label="Search questions"
