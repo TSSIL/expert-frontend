@@ -4,7 +4,14 @@ import { useRouter } from "next/navigation";
 import { useState } from "react";
 import { relativeTime } from "@/lib/data";
 import { errorMessage } from "@/lib/repository";
-import type { Database, Industry, Question, Taxonomy, User } from "@/lib/types";
+import type {
+  Comment,
+  Database,
+  Industry,
+  Question,
+  Taxonomy,
+  User,
+} from "@/lib/types";
 import { useApp } from "./AppShell";
 import { Badge, Field } from "./Shared";
 export function AskPage({
@@ -256,7 +263,8 @@ export function QuestionDetail({
   } = useApp();
   const q = db.questions.find((x) => x.id === qid),
     [error, setError] = useState(""),
-    [busy, setBusy] = useState(false);
+    [busy, setBusy] = useState(false),
+    [replyTarget, setReplyTarget] = useState<string | null>(null);
   if (!q)
     return (
       <div className="card">
@@ -365,6 +373,83 @@ export function QuestionDetail({
           const u = db.users.find((x) => x.id === a.uid),
             accepted = q.accepted === a.id,
             liked = !!me && a.likes.includes(me.id);
+          const commentsByParent = new Map<string | null, Comment[]>();
+          for (const comment of a.comments) {
+            const siblings = commentsByParent.get(comment.parentId) ?? [];
+            siblings.push(comment);
+            commentsByParent.set(comment.parentId, siblings);
+          }
+          const renderComment = (comment: Comment): React.ReactNode => {
+            const commentAuthor = db.users.find((x) => x.id === comment.uid);
+            return (
+              <div className="comment-thread" key={comment.id}>
+                <div className="comment">
+                  <div className="comment-heading">
+                    <Link href={`/profile/${comment.uid}`}>
+                      {commentAuthor?.name ?? "EXPRT member"}
+                    </Link>
+                    <small>{relativeTime(comment.t)}</small>
+                  </div>
+                  <p>{comment.body}</p>
+                  {me && q.status !== "closed" && (
+                    <button
+                      className="comment-reply"
+                      type="button"
+                      onClick={() =>
+                        setReplyTarget(
+                          replyTarget === comment.id ? null : comment.id,
+                        )
+                      }
+                    >
+                      Reply
+                    </button>
+                  )}
+                </div>
+                {replyTarget === comment.id && me && q.status !== "closed" && (
+                  <form
+                    className="row comment-reply-form"
+                    onSubmit={async (event) => {
+                      event.preventDefault();
+                      const form = event.currentTarget;
+                      const input = form.elements.namedItem(
+                        "reply",
+                      ) as HTMLInputElement;
+                      const body = input.value.trim();
+                      if (!body) return;
+                      try {
+                        await addComment(a.id, body, comment.id);
+                        setReplyTarget(null);
+                        toast("Reply added.");
+                      } catch (cause) {
+                        toast(errorMessage(cause));
+                      }
+                    }}
+                  >
+                    <input
+                      aria-label={`Reply to ${commentAuthor?.name ?? "comment"}`}
+                      name="reply"
+                      placeholder={`Reply to ${commentAuthor?.name ?? "this comment"}`}
+                      maxLength={300}
+                      required
+                    />
+                    <button className="btn ghost sm">Reply</button>
+                    <button
+                      className="btn ghost sm"
+                      type="button"
+                      onClick={() => setReplyTarget(null)}
+                    >
+                      Cancel
+                    </button>
+                  </form>
+                )}
+                {(commentsByParent.get(comment.id) ?? []).length > 0 && (
+                  <div className="comment-children">
+                    {(commentsByParent.get(comment.id) ?? []).map(renderComment)}
+                  </div>
+                )}
+              </div>
+            );
+          };
           return (
             <article
               className={`card answer ${accepted ? "accepted" : ""}`}
@@ -424,14 +509,7 @@ export function QuestionDetail({
                 </button>
               </div>
               <div className="comments">
-                {a.comments.map((c, i) => (
-                  <p className="comment" key={i}>
-                    <b>{db.users.find((x) => x.id === c.uid)?.name}</b>{" "}
-                    <small>{relativeTime(c.t)}</small>
-                    <br />
-                    {c.body}
-                  </p>
-                ))}
+                {(commentsByParent.get(null) ?? []).map(renderComment)}
                 {me && q.status !== "closed" && (
                   <form
                     className="row"

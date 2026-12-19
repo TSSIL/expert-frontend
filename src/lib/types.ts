@@ -31,7 +31,14 @@ export type Answer = {
   body: string;
   created: number;
   likes: string[];
-  comments: { uid: string; body: string; t: number }[];
+  comments: Comment[];
+};
+export type Comment = {
+  id: string;
+  parentId: string | null;
+  uid: string;
+  body: string;
+  t: number;
 };
 export type Report = {
   id: string;

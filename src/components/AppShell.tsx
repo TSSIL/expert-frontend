@@ -41,7 +41,11 @@ type ContextValue = {
     >,
   ) => Promise<string>;
   addAnswer: (questionId: string, body: string) => Promise<void>;
-  addComment: (answerId: string, body: string) => Promise<void>;
+  addComment: (
+    answerId: string,
+    body: string,
+    parentCommentId?: string | null,
+  ) => Promise<void>;
   toggleHelpful: (answerId: string) => Promise<void>;
   acceptAnswer: (questionId: string, answerId: string) => Promise<void>;
   setQuestionStatus: (
@@ -181,11 +185,16 @@ export function AppShell({
         if (error) throw error;
         await load(user);
       },
-      addComment: async (answerId, body) => {
+      addComment: async (answerId, body, parentCommentId = null) => {
         const user = requireUser();
         const { error } = await requireClient()
           .from("comments")
-          .insert({ answer_id: answerId, author_id: user.id, body });
+          .insert({
+            answer_id: answerId,
+            parent_comment_id: parentCommentId,
+            author_id: user.id,
+            body,
+          });
         if (error) throw error;
         await load(user);
       },

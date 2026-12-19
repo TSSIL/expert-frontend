@@ -43,7 +43,7 @@ export async function loadCommunity(
       .order("created_at"),
     client
       .from("comments")
-      .select("id,answer_id,author_id,body,created_at")
+      .select("id,answer_id,parent_comment_id,author_id,body,created_at")
       .order("created_at"),
     client.from("answer_reactions").select("answer_id,user_id,reaction"),
     client
@@ -117,6 +117,8 @@ export async function loadCommunity(
     comments: comments
       .filter((comment) => comment.answer_id === row.id)
       .map((comment) => ({
+        id: comment.id,
+        parentId: comment.parent_comment_id,
         uid: comment.author_id,
         body: comment.body,
         t: millis(comment.created_at),
