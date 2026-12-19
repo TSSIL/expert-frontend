@@ -128,8 +128,8 @@ function ProfileEditor({
         <Field label="About">
           <textarea name="bio" maxLength={500} defaultValue={me.bio} />
         </Field>
-        <fieldset className="field" style={{ border: 0, padding: 0 }}>
-          <legend style={{ fontWeight: 600, marginBottom: 6 }}>
+        <fieldset className="field profile-industries">
+          <legend className="profile-industries-legend">
             Industries
           </legend>
           <div className="checks">
@@ -202,15 +202,15 @@ export function ProfilePage({
           <div className="member">
             <span className="av lg">{initials(u.name)}</span>
             <div>
-              <h1 style={{ margin: 0 }}>{u.name}</h1>
-              <p className="muted" style={{ margin: 0 }}>
+              <h1 className="profile-name">{u.name}</h1>
+              <p className="muted profile-subtitle">
                 {u.designation || "Professional"}
                 {u.org ? ` at ${u.org}` : ""}
               </p>
             </div>
           </div>
-          {u.bio && <p style={{ marginTop: 17 }}>{u.bio}</p>}
-          <div className="tags" style={{ marginTop: 15 }}>
+          {u.bio && <p className="profile-bio">{u.bio}</p>}
+          <div className="tags profile-tags">
             {u.industries.map((i) => (
               <span className={`pill ${i}`} key={i}>
                 {i}

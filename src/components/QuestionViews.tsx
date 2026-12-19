@@ -161,7 +161,7 @@ export function AskPage({
           />
           <small>{title.length}/150</small>
           {hits.length > 0 && (
-            <div className="callout" style={{ marginTop: 10 }}>
+            <div className="callout related-callout">
               <b>Similar questions already exist:</b>
               {hits.map((q) => (
                 <div key={q.id}>
@@ -210,7 +210,7 @@ export function AskPage({
             Storage bucket and scanning before accepting uploads.
           </small>
         </Field>
-        <label className="row" style={{ fontWeight: 400, margin: "14px 0" }}>
+        <label className="row confidentiality-row">
           <input type="checkbox" name="confirm" />
           <span>I confirm this question has no confidential information.</span>
         </label>
@@ -320,7 +320,7 @@ export function QuestionDetail({
             <span>{relativeTime(q.created)}</span>
             <span>Urgency: {q.urgency}</span>
           </div>
-          <div className="row" style={{ marginTop: 15 }}>
+          <div className="row question-actions">
             {own && (
               <button
                 className="btn ghost sm"

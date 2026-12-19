@@ -96,7 +96,7 @@ export function AuthPage({
                 </Link>
               </div>
             </form>
-            <p className="hint" style={{ marginTop: 18 }}>
+            <p className="hint auth-guest-note">
               Just browsing? <Link href="/">Continue as guest</Link> to read
               public questions.
             </p>
@@ -168,12 +168,7 @@ export function AuthPage({
                 </small>
               </Field>
               <label
-                className="row"
-                style={{
-                  fontWeight: 400,
-                  alignItems: "flex-start",
-                  margin: "16px 0",
-                }}
+                className="row consent-row"
               >
                 <input type="checkbox" name="consent" required />
                 <span>
