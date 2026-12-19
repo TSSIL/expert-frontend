@@ -2,6 +2,7 @@
 /* eslint-disable @next/next/no-img-element -- Profile photos are served directly from the Supabase Storage CDN. */
 
 import Link from "next/link";
+import { useRouter } from "next/navigation";
 import {
   createContext,
   useCallback,
@@ -92,6 +93,129 @@ export function useApp() {
   const value = useContext(Context);
   if (!value) throw new Error("useApp must be used inside AppShell");
   return value;
+}
+
+function QuestionSearch({ questions }: { questions: Question[] }) {
+  const router = useRouter();
+  const [query, setQuery] = useState("");
+  const [focused, setFocused] = useState(false);
+  const [activeIndex, setActiveIndex] = useState(-1);
+  const term = query.trim().toLocaleLowerCase();
+  const suggestions = useMemo(() => {
+    if (!term) return [];
+    return questions
+      .map((question) => {
+        const title = question.title.toLocaleLowerCase();
+        const metadata = [question.category, question.industry, ...question.tags]
+          .join(" ")
+          .toLocaleLowerCase();
+        const body = question.body.toLocaleLowerCase();
+        const score =
+          (title.includes(term) ? 4 : 0) +
+          (metadata.includes(term) ? 2 : 0) +
+          (body.includes(term) ? 1 : 0);
+        return { question, score };
+      })
+      .filter(({ score }) => score > 0)
+      .sort(
+        (a, b) =>
+          b.score - a.score || b.question.created - a.question.created,
+      )
+      .slice(0, 6)
+      .map(({ question }) => question);
+  }, [questions, term]);
+  const showSuggestions = focused && term.length > 0 && suggestions.length > 0;
+
+  return (
+    <form
+      className="search"
+      action="/"
+      method="get"
+      role="search"
+      onSubmit={(event) => {
+        if (activeIndex >= 0 && suggestions[activeIndex]) {
+          event.preventDefault();
+          router.push(`/questions/${suggestions[activeIndex].id}`);
+          setFocused(false);
+        }
+      }}
+      onBlur={(event) => {
+        if (!event.currentTarget.contains(event.relatedTarget as Node | null)) {
+          setFocused(false);
+          setActiveIndex(-1);
+        }
+      }}
+    >
+      <div className="search-autocomplete">
+        <input
+          name="q"
+          type="search"
+          value={query}
+          placeholder="Search questions, tags, categories"
+          aria-label="Search questions"
+          role="combobox"
+          aria-autocomplete="list"
+          aria-expanded={showSuggestions}
+          aria-controls="question-search-suggestions"
+          aria-activedescendant={
+            activeIndex >= 0 ? `question-suggestion-${activeIndex}` : undefined
+          }
+          onFocus={() => setFocused(true)}
+          onChange={(event) => {
+            setQuery(event.target.value);
+            setActiveIndex(-1);
+          }}
+          onKeyDown={(event) => {
+            if (event.key === "ArrowDown" && suggestions.length) {
+              event.preventDefault();
+              setActiveIndex((index) => (index + 1) % suggestions.length);
+            } else if (event.key === "ArrowUp" && suggestions.length) {
+              event.preventDefault();
+              setActiveIndex((index) =>
+                index <= 0 ? suggestions.length - 1 : index - 1,
+              );
+            } else if (event.key === "Escape") {
+              setFocused(false);
+              setActiveIndex(-1);
+            }
+          }}
+        />
+        {showSuggestions && (
+          <div
+            className="search-suggestions"
+            id="question-search-suggestions"
+            role="listbox"
+            aria-label="Question suggestions"
+          >
+            {suggestions.map((question, index) => (
+              <Link
+                className={`search-suggestion ${activeIndex === index ? "active" : ""}`}
+                id={`question-suggestion-${index}`}
+                key={question.id}
+                href={`/questions/${question.id}`}
+                role="option"
+                aria-selected={activeIndex === index}
+                onClick={() => setFocused(false)}
+              >
+                <span className="search-suggestion-icon" aria-hidden="true">
+                  ↗
+                </span>
+                <span className="search-suggestion-copy">
+                  <b>{question.title}</b>
+                  <small>
+                    {question.industry} · {question.category}
+                  </small>
+                </span>
+              </Link>
+            ))}
+          </div>
+        )}
+      </div>
+      <button className="btn sm" type="submit">
+        Search
+      </button>
+    </form>
+  );
 }
 
 export function AppShell({
@@ -468,17 +592,7 @@ export function AppShell({
             <b>EXPRT</b>
             <small>Experts United</small>
           </Link>
-          <form className="search" action="/" method="get">
-            <input
-              name="q"
-              type="search"
-              placeholder="Search questions, tags, categories"
-              aria-label="Search questions"
-            />
-            <button className="btn sm" type="submit">
-              Search
-            </button>
-          </form>
+          <QuestionSearch questions={db.questions} />
           <nav className="nav" aria-label="Account">
             {value.me ? (
               <>
