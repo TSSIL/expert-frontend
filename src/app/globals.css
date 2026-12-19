@@ -647,3 +647,43 @@ label {
 .profile-tags {
   margin-top: var(--size-15);
 }
+.comment-thread + .comment-thread {
+  border-top: var(--size-1) solid var(--line);
+}
+.comment-heading {
+  display: flex;
+  align-items: baseline;
+  gap: var(--size-8);
+}
+.comment-heading a {
+  color: var(--text);
+  font-weight: 700;
+}
+.comment > p {
+  margin: var(--size-4) 0;
+}
+.comment-reply {
+  border: 0;
+  background: transparent;
+  color: var(--muted);
+  font-size: var(--size-12);
+  font-weight: 700;
+  padding: var(--size-2) 0;
+}
+.comment-reply:hover {
+  color: var(--teal);
+}
+.comment-children {
+  margin-left: var(--size-12);
+  padding-left: var(--size-12);
+  border-left: var(--size-1) solid var(--line);
+}
+.comment-reply-form {
+  margin: 0 0 var(--size-8);
+}
+@media (max-width: 560px) {
+  .comment-children {
+    margin-left: var(--size-8);
+    padding-left: var(--size-8);
+  }
+}
