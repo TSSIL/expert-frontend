@@ -1,0 +1,362 @@
+"use client";
+
+import Link from "next/link";
+import {
+  createContext,
+  useCallback,
+  useContext,
+  useEffect,
+  useMemo,
+  useState,
+} from "react";
+import type { User as AuthUser } from "@supabase/supabase-js";
+import type { Answer, Database, Question, Taxonomy, User } from "@/lib/types";
+import { initials } from "@/lib/data";
+import { createClient } from "@/lib/supabase/client";
+import {
+  createQuestion as insertQuestion,
+  errorMessage,
+  loadCommunity,
+  saveProfile as updateProfile,
+} from "@/lib/repository";
+
+type ContextValue = {
+  db: Database;
+  me: User | null;
+  taxonomy: Taxonomy;
+  ready: boolean;
+  dataError: string;
+  toast: (message: string) => void;
+  refresh: () => Promise<void>;
+  saveProfile: (
+    profile: Pick<
+      User,
+      "name" | "designation" | "org" | "bio" | "industries" | "skills"
+    >,
+  ) => Promise<void>;
+  addQuestion: (
+    question: Pick<
+      Question,
+      "industry" | "category" | "title" | "body" | "tags" | "urgency"
+    >,
+  ) => Promise<string>;
+  addAnswer: (questionId: string, body: string) => Promise<void>;
+  addComment: (answerId: string, body: string) => Promise<void>;
+  toggleHelpful: (answerId: string) => Promise<void>;
+  acceptAnswer: (questionId: string, answerId: string) => Promise<void>;
+  setQuestionStatus: (
+    questionId: string,
+    status: "open" | "closed",
+  ) => Promise<void>;
+  reportContent: (kind: string, targetId: string) => Promise<void>;
+  signIn: (email: string, password: string) => Promise<void>;
+  signUp: (name: string, email: string, password: string) => Promise<boolean>;
+  signOut: () => Promise<void>;
+};
+const Context = createContext<ContextValue | null>(null);
+export function useApp() {
+  const value = useContext(Context);
+  if (!value) throw new Error("useApp must be used inside AppShell");
+  return value;
+}
+
+export function AppShell({
+  children,
+  initialDb,
+  initialTaxonomy,
+  initialError,
+}: {
+  children: React.ReactNode;
+  initialDb: Database;
+  initialTaxonomy: Taxonomy;
+  initialError: string;
+}) {
+  const client = useMemo(() => createClient(), []);
+  const [db, setDb] = useState<Database>(initialDb);
+  const [taxonomy, setTaxonomy] = useState<Taxonomy>(initialTaxonomy);
+  const [authUser, setAuthUser] = useState<AuthUser | null>(null);
+  const [ready, setReady] = useState(true);
+  const [dataError, setDataError] = useState(
+    initialError ||
+      (client
+        ? ""
+        : "Add NEXT_PUBLIC_SUPABASE_URL and NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY to frontend/.env.local to connect the app."),
+  );
+  const [message, setMessage] = useState("");
+  const load = useCallback(
+    async (user: AuthUser | null) => {
+      if (!client) {
+        setDataError(
+          "Add NEXT_PUBLIC_SUPABASE_URL and NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY to frontend/.env.local to connect the app.",
+        );
+        setReady(true);
+        return;
+      }
+      try {
+        const result = await loadCommunity(client, user);
+        setDb(result.db);
+        setTaxonomy(result.taxonomy);
+        setDataError("");
+      } catch (error) {
+        setDataError(errorMessage(error));
+      } finally {
+        setReady(true);
+      }
+    },
+    [client],
+  );
+  useEffect(() => {
+    let active = true;
+    if (!client) {
+      void load(null);
+      return () => {
+        active = false;
+      };
+    }
+    void client.auth.getUser().then(({ data }) => {
+      if (!active) return;
+      setAuthUser(data.user);
+      queueMicrotask(() => void load(data.user));
+    });
+    const {
+      data: { subscription },
+    } = client.auth.onAuthStateChange((_event, session) => {
+      if (!active) return;
+      setAuthUser(session?.user ?? null);
+      queueMicrotask(() => void load(session?.user ?? null));
+    });
+    return () => {
+      active = false;
+      subscription.unsubscribe();
+    };
+  }, [client, load]);
+  const toast = useCallback((text: string) => {
+    setMessage(text);
+    window.setTimeout(() => setMessage(""), 2800);
+  }, []);
+  const refresh = useCallback(async () => {
+    if (!client) throw new Error("Supabase is not configured.");
+    await load(authUser);
+  }, [client, authUser, load]);
+  const value = useMemo<ContextValue>(() => {
+    const requireClient = () => {
+      if (!client)
+        throw new Error(
+          "Supabase is not configured. Add the project URL and publishable key first.",
+        );
+      return client;
+    };
+    const requireUser = () => {
+      if (!authUser) throw new Error("Please log in to continue.");
+      return authUser;
+    };
+    return {
+      db,
+      me: db.users.find((user) => user.id === authUser?.id) ?? null,
+      taxonomy,
+      ready,
+      dataError,
+      toast,
+      refresh,
+      saveProfile: async (profile) => {
+        const user = requireUser();
+        await updateProfile(requireClient(), user.id, profile);
+        await load(user);
+      },
+      addQuestion: async (question) => {
+        const user = requireUser();
+        const questionId = await insertQuestion(
+          requireClient(),
+          user.id,
+          question,
+        );
+        await load(user);
+        return questionId;
+      },
+      addAnswer: async (questionId, body) => {
+        const user = requireUser();
+        const { error } = await requireClient()
+          .from("answers")
+          .insert({ question_id: questionId, author_id: user.id, body });
+        if (error) throw error;
+        await load(user);
+      },
+      addComment: async (answerId, body) => {
+        const user = requireUser();
+        const { error } = await requireClient()
+          .from("comments")
+          .insert({ answer_id: answerId, author_id: user.id, body });
+        if (error) throw error;
+        await load(user);
+      },
+      toggleHelpful: async (answerId) => {
+        const user = requireUser(),
+          api = requireClient();
+        const { data, error } = await api
+          .from("answer_reactions")
+          .select("answer_id")
+          .eq("answer_id", answerId)
+          .eq("user_id", user.id)
+          .eq("reaction", "helpful")
+          .maybeSingle();
+        if (error) throw error;
+        const result = data
+          ? await api
+              .from("answer_reactions")
+              .delete()
+              .eq("answer_id", answerId)
+              .eq("user_id", user.id)
+              .eq("reaction", "helpful")
+          : await api.from("answer_reactions").insert({
+              answer_id: answerId,
+              user_id: user.id,
+              reaction: "helpful",
+            });
+        if (result.error) throw result.error;
+        await load(user);
+      },
+      acceptAnswer: async (questionId, answerId) => {
+        const user = requireUser(),
+          { error } = await requireClient().rpc("accept_question_answer", {
+            p_question_id: questionId,
+            p_answer_id: answerId,
+          });
+        if (error) throw error;
+        await load(user);
+      },
+      setQuestionStatus: async (questionId, status) => {
+        const user = requireUser(),
+          { error } = await requireClient()
+            .from("questions")
+            .update({ status, updated_at: new Date().toISOString() })
+            .eq("id", questionId);
+        if (error) throw error;
+        await load(user);
+      },
+      reportContent: async (kind, targetId) => {
+        const user = requireUser(),
+          { error } = await requireClient().from("reports").insert({
+            reporter_id: user.id,
+            target_kind: kind,
+            target_id: targetId,
+          });
+        if (error) throw error;
+      },
+      signIn: async (email, password) => {
+        const { error } = await requireClient().auth.signInWithPassword({
+          email,
+          password,
+        });
+        if (error) throw error;
+      },
+      signUp: async (name, email, password) => {
+        const { data, error } = await requireClient().auth.signUp({
+          email,
+          password,
+          options: {
+            data: {
+              full_name: name,
+              consent_accepted_at: new Date().toISOString(),
+              consent_version: "phase-1-prototype",
+            },
+            emailRedirectTo: `${window.location.origin}/auth/callback?next=/profile/setup`,
+          },
+        });
+        if (error) throw error;
+        if (data.session) {
+          setAuthUser(data.user);
+          await load(data.user);
+          return false;
+        }
+        return true;
+      },
+      signOut: async () => {
+        const { error } = await requireClient().auth.signOut();
+        if (error) throw error;
+      },
+    };
+  }, [db, authUser, taxonomy, ready, dataError, toast, refresh, load, client]);
+  return (
+    <Context.Provider value={value}>
+      <header className="top">
+        <div className="wrap bar">
+          <Link className="brand" href="/" aria-label="EXPRT home">
+            <span className="mark" />
+            <b>EXPRT</b>
+            <small>Experts United</small>
+          </Link>
+          <form className="search" action="/" method="get">
+            <input
+              name="q"
+              type="search"
+              placeholder="Search questions, tags, categories"
+              aria-label="Search questions"
+            />
+            <button className="btn sm" type="submit">
+              Search
+            </button>
+          </form>
+          <nav className="nav" aria-label="Account">
+            {value.me ? (
+              <>
+                <Link href={`/profile/${value.me.id}`} className="who">
+                  <span className="av">{initials(value.me.name)}</span>
+                  <span>{value.me.name.split(" ")[0]}</span>
+                </Link>
+                <button
+                  className="btn ghost sm"
+                  onClick={() =>
+                    void value
+                      .signOut()
+                      .catch((error) => toast(errorMessage(error)))
+                  }
+                >
+                  Log out
+                </button>
+              </>
+            ) : (
+              <>
+                <Link className="btn ghost sm" href="/login">
+                  Log in
+                </Link>
+                <Link className="btn sm" href="/register">
+                  Sign up
+                </Link>
+              </>
+            )}
+          </nav>
+        </div>
+      </header>
+      <main id="main" className="wrap main-content">
+        {value.dataError && (
+          <div className="callout priv" role="alert">
+            <b>Backend connection:</b> {value.dataError}
+          </div>
+        )}
+        {children}
+      </main>
+      <footer className="footer">
+        <div className="wrap">
+          <p>
+            <b>EXPRT — Experts United.</b> Ask. Answer. Connect. Grow.
+          </p>
+          <p>
+            Content is contributed by users and is not a formal certification,
+            regulatory approval or guarantee. Verify safety-critical, legal and
+            regulatory decisions with competent professionals and authoritative
+            sources.
+          </p>
+          <p>
+            Phase 1 prototype. Questions, answers and profiles load from
+            Supabase.
+          </p>
+        </div>
+      </footer>
+      {message && (
+        <div className="toast" role="status" aria-live="polite">
+          {message}
+        </div>
+      )}
+    </Context.Provider>
+  );
+}

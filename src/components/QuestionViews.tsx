@@ -1,0 +1,550 @@
+"use client";
+import Link from "next/link";
+import { useRouter } from "next/navigation";
+import { useState } from "react";
+import { relativeTime } from "@/lib/data";
+import { errorMessage } from "@/lib/repository";
+import type { Database, Industry, Question, Taxonomy, User } from "@/lib/types";
+import { useApp } from "./AppShell";
+import { Badge, Field } from "./Shared";
+export function AskPage({
+  me,
+  db,
+  taxonomy,
+  addQuestion,
+  toast,
+  goLogin,
+}: {
+  me: User | null;
+  db: Database;
+  taxonomy: Taxonomy;
+  addQuestion: (
+    q: Pick<
+      Question,
+      "industry" | "category" | "title" | "body" | "tags" | "urgency"
+    >,
+  ) => Promise<string>;
+  toast: (s: string) => void;
+  goLogin: () => void;
+}) {
+  const router = useRouter(),
+    [industry, setIndustry] = useState<Industry | "">(""),
+    [title, setTitle] = useState(""),
+    [error, setError] = useState(""),
+    [busy, setBusy] = useState(false);
+  if (!me)
+    return (
+      <div className="narrow card">
+        <h2>Log in to ask a question</h2>
+        <p className="muted">
+          Anyone can read public questions. Members can ask and contribute.
+        </p>
+        <button className="btn" onClick={goLogin}>
+          Log in
+        </button>
+      </div>
+    );
+  const similar = title
+    .trim()
+    .split(/\W+/)
+    .filter((w) => w.length > 3);
+  const hits =
+    similar.length > 1
+      ? db.questions
+          .filter(
+            (q) =>
+              similar.filter((w) =>
+                q.title.toLowerCase().includes(w.toLowerCase()),
+              ).length >= 2,
+          )
+          .slice(0, 3)
+      : [];
+  return (
+    <div className="narrow">
+      <p className="eyebrow">Ask the community</p>
+      <h1>Ask a question</h1>
+      <div className="callout priv">
+        <b>Confidentiality reminder.</b> Do not publish personal, customer or
+        company-confidential information. This question will be public.
+      </div>
+      <form
+        onSubmit={async (e) => {
+          e.preventDefault();
+          const fd = new FormData(e.currentTarget),
+            category = String(fd.get("category")),
+            body = String(fd.get("body")).trim(),
+            tags = String(fd.get("tags"))
+              .split(",")
+              .map((x) => x.trim().replace(/^#/, ""))
+              .filter(Boolean)
+              .slice(0, 6),
+            files = fd
+              .getAll("files")
+              .filter((f): f is File => f instanceof File && f.size > 0);
+          if (!industry || !category) {
+            setError("Select an industry and a technical category.");
+            return;
+          }
+          if (title.trim().length < 10) {
+            setError("Write a title of at least 10 characters.");
+            return;
+          }
+          if (body.length < 20) {
+            setError(
+              "Add more detail (at least 20 characters) so others can help.",
+            );
+            return;
+          }
+          if (files.length > 3 || files.some((f) => f.size > 5e6)) {
+            setError("Attach up to 3 files of 5 MB or less.");
+            return;
+          }
+          if (!fd.get("confirm")) {
+            setError(
+              "Please confirm the question has no confidential information.",
+            );
+            return;
+          }
+          if (files.length) {
+            setError(
+              "File uploads will be available after Supabase Storage is configured.",
+            );
+            return;
+          }
+          const question = {
+            industry: industry as Industry,
+            category,
+            title: title.trim(),
+            body,
+            tags,
+            urgency: String(fd.get("urgency")),
+          };
+          setBusy(true);
+          try {
+            const questionId = await addQuestion(question);
+            toast("Question published.");
+            router.push(`/questions/${questionId}`);
+          } catch (cause) {
+            setError(errorMessage(cause));
+          } finally {
+            setBusy(false);
+          }
+        }}
+      >
+        <Field label="Industry">
+          <select
+            value={industry}
+            onChange={(e) => setIndustry(e.target.value as Industry)}
+            required
+          >
+            <option value="">Select industry</option>
+            {taxonomy.industries.map((x) => (
+              <option key={x}>{x}</option>
+            ))}
+          </select>
+        </Field>
+        <Field label="Technical category">
+          <select name="category" required disabled={!industry}>
+            <option value="">Select category</option>
+            {industry &&
+              (taxonomy.categories[industry] ?? []).map((x) => (
+                <option key={x}>{x}</option>
+              ))}
+          </select>
+        </Field>
+        <Field label="Question title">
+          <input
+            maxLength={150}
+            value={title}
+            onChange={(e) => setTitle(e.target.value)}
+            placeholder="Describe the issue in one line"
+          />
+          <small>{title.length}/150</small>
+          {hits.length > 0 && (
+            <div className="callout" style={{ marginTop: 10 }}>
+              <b>Similar questions already exist:</b>
+              {hits.map((q) => (
+                <div key={q.id}>
+                  <Link href={`/questions/${q.id}`}>{q.title}</Link>
+                </div>
+              ))}
+            </div>
+          )}
+        </Field>
+        <Field label="Details">
+          <textarea
+            name="body"
+            placeholder="Context, what you observed, what you have tried and what help you expect"
+            required
+          />
+        </Field>
+        <Field label="Tags">
+          <input
+            name="tags"
+            placeholder="e.g. reactive dye, cotton, levelness"
+          />
+          <small>
+            Separate with commas. Materials, processes, defects, methods or
+            standards.
+          </small>
+        </Field>
+        <Field label="Urgency">
+          <select name="urgency">
+            <option>Normal</option>
+            <option>Urgent</option>
+            <option>Critical</option>
+          </select>
+          <small>Urgency does not guarantee a response.</small>
+        </Field>
+        <Field label="Attachments (optional)">
+          <input
+            className="file-input"
+            type="file"
+            name="files"
+            multiple
+            accept=".jpg,.jpeg,.png,.pdf,.docx,.xlsx"
+            disabled
+          />
+          <small>
+            File storage is not enabled yet. Configure a private Supabase
+            Storage bucket and scanning before accepting uploads.
+          </small>
+        </Field>
+        <label className="row" style={{ fontWeight: 400, margin: "14px 0" }}>
+          <input type="checkbox" name="confirm" />
+          <span>I confirm this question has no confidential information.</span>
+        </label>
+        {error && (
+          <p className="error" role="alert">
+            {error}
+          </p>
+        )}
+        <div className="row">
+          <button className="btn" disabled={busy}>
+            {busy ? "Publishing…" : "Publish question"}
+          </button>
+          <Link className="btn ghost" href="/">
+            Cancel
+          </Link>
+        </div>
+      </form>
+    </div>
+  );
+}
+
+export function QuestionDetail({
+  qid,
+  db,
+  me,
+  toast,
+  addAnswer,
+  goLogin,
+}: {
+  qid: string;
+  db: Database;
+  me: User | null;
+  toast: (s: string) => void;
+  addAnswer: (questionId: string, body: string) => Promise<void>;
+  goLogin: () => void;
+}) {
+  const {
+    addComment,
+    toggleHelpful,
+    acceptAnswer,
+    setQuestionStatus,
+    reportContent,
+  } = useApp();
+  const q = db.questions.find((x) => x.id === qid),
+    [error, setError] = useState(""),
+    [busy, setBusy] = useState(false);
+  if (!q)
+    return (
+      <div className="card">
+        <h1>Question not found</h1>
+        <Link href="/">Back to forum</Link>
+      </div>
+    );
+  const own = me?.id === q.uid,
+    answers = db.answers
+      .filter((a) => a.qid === qid)
+      .sort(
+        (a, b) =>
+          Number(b.id === q.accepted) - Number(a.id === q.accepted) ||
+          b.likes.length - a.likes.length ||
+          a.created - b.created,
+      ),
+    author = db.users.find((u) => u.id === q.uid);
+  const report = async (kind: string, target: string) => {
+    if (!me) {
+      goLogin();
+      return;
+    }
+    if (window.confirm("Report this content to the moderators?")) {
+      try {
+        await reportContent(kind, target);
+        toast("Thank you. Moderators will review this report.");
+      } catch (cause) {
+        toast(errorMessage(cause));
+      }
+    }
+  };
+  return (
+    <div className="layout">
+      <section className="main-col">
+        <p>
+          <Link href="/">← All questions</Link>
+        </p>
+        <article className="card">
+          <div className="tags">
+            <span className={`pill ${q.industry}`}>{q.industry}</span>
+            <span className="muted">{q.category}</span>
+            <Badge q={q} answers={answers} />
+            <span className="badge info">◉ Public</span>
+          </div>
+          <h1 className="detail-title">{q.title}</h1>
+          <p className="answer-body">{q.body}</p>
+          <div className="tags">
+            {q.tags.map((t) => (
+              <span className="tag" key={t}>
+                #{t}
+              </span>
+            ))}
+          </div>
+          {q.files.length > 0 && (
+            <p className="hint">
+              Attachments: {q.files.join(", ")} (names only in this prototype)
+            </p>
+          )}
+          <div className="meta">
+            <Link href={`/profile/${q.uid}`}>{author?.name}</Link>
+            <span>{relativeTime(q.created)}</span>
+            <span>Urgency: {q.urgency}</span>
+          </div>
+          <div className="row" style={{ marginTop: 15 }}>
+            {own && (
+              <button
+                className="btn ghost sm"
+                onClick={async () => {
+                  if (
+                    q.status !== "closed" &&
+                    !window.confirm(
+                      "Close this question? No new answers will be accepted.",
+                    )
+                  )
+                    return;
+                  try {
+                    await setQuestionStatus(
+                      q.id,
+                      q.status === "closed" ? "open" : "closed",
+                    );
+                    toast(
+                      q.status === "closed"
+                        ? "Question reopened."
+                        : "Question closed.",
+                    );
+                  } catch (cause) {
+                    toast(errorMessage(cause));
+                  }
+                }}
+              >
+                {q.status === "closed" ? "Reopen" : "Close question"}
+              </button>
+            )}
+            <button
+              className="btn ghost sm"
+              onClick={() => report("question", q.id)}
+            >
+              Report
+            </button>
+          </div>
+        </article>
+        <h2 className="section-title">
+          {answers.length} {answers.length === 1 ? "answer" : "answers"}
+        </h2>
+        {answers.map((a) => {
+          const u = db.users.find((x) => x.id === a.uid),
+            accepted = q.accepted === a.id,
+            liked = !!me && a.likes.includes(me.id);
+          return (
+            <article
+              className={`card answer ${accepted ? "accepted" : ""}`}
+              key={a.id}
+            >
+              <div className="meta">
+                <Link href={`/profile/${a.uid}`}>{u?.name}</Link>
+                <span>{u?.designation}</span>
+                <span>{relativeTime(a.created)}</span>
+                {accepted && (
+                  <span className="badge ok">✓ Accepted answer</span>
+                )}
+              </div>
+              <p className="answer-body">{a.body}</p>
+              <div className="row">
+                <button
+                  className={`btn ghost sm ${liked ? "on" : ""}`}
+                  aria-pressed={liked}
+                  onClick={async () => {
+                    if (!me) {
+                      goLogin();
+                      return;
+                    }
+                    if (a.uid === me.id) {
+                      toast("You cannot mark your own answer as helpful.");
+                      return;
+                    }
+                    try {
+                      await toggleHelpful(a.id);
+                    } catch (cause) {
+                      toast(errorMessage(cause));
+                    }
+                  }}
+                >
+                  ▲ Helpful ({a.likes.length})
+                </button>
+                {own && q.status !== "closed" && !accepted && (
+                  <button
+                    className="btn sm"
+                    onClick={async () => {
+                      try {
+                        await acceptAnswer(q.id, a.id);
+                        toast("Answer accepted.");
+                      } catch (cause) {
+                        toast(errorMessage(cause));
+                      }
+                    }}
+                  >
+                    Accept as best answer
+                  </button>
+                )}
+                <button
+                  className="btn ghost sm"
+                  onClick={() => report("answer", a.id)}
+                >
+                  Report
+                </button>
+              </div>
+              <div className="comments">
+                {a.comments.map((c, i) => (
+                  <p className="comment" key={i}>
+                    <b>{db.users.find((x) => x.id === c.uid)?.name}</b>{" "}
+                    <small>{relativeTime(c.t)}</small>
+                    <br />
+                    {c.body}
+                  </p>
+                ))}
+                {me && q.status !== "closed" && (
+                  <form
+                    className="row"
+                    onSubmit={async (e) => {
+                      e.preventDefault();
+                      const f = e.currentTarget,
+                        input = f.elements.namedItem(
+                          "comment",
+                        ) as HTMLInputElement,
+                        body = input.value.trim();
+                      if (!body) return;
+                      try {
+                        await addComment(a.id, body);
+                        input.value = "";
+                      } catch (cause) {
+                        toast(errorMessage(cause));
+                      }
+                    }}
+                  >
+                    <input
+                      aria-label="Add a comment"
+                      name="comment"
+                      placeholder="Add a comment"
+                      maxLength={300}
+                      required
+                    />
+                    <button className="btn ghost sm">Comment</button>
+                  </form>
+                )}
+              </div>
+            </article>
+          );
+        })}
+        {q.status === "closed" ? (
+          <div className="callout">
+            This question is closed. New answers are not accepted.
+          </div>
+        ) : (
+          <div className="card">
+            <h3>Your answer</h3>
+            {me ? (
+              <form
+                onSubmit={async (e) => {
+                  e.preventDefault();
+                  const f = e.currentTarget,
+                    body = (
+                      f.elements.namedItem("answer") as HTMLTextAreaElement
+                    ).value.trim();
+                  if (body.length < 20) {
+                    setError("Write at least 20 characters.");
+                    return;
+                  }
+                  setBusy(true);
+                  try {
+                    await addAnswer(q.id, body);
+                    setError("");
+                    toast("Answer posted.");
+                    f.reset();
+                  } catch (cause) {
+                    setError(errorMessage(cause));
+                  } finally {
+                    setBusy(false);
+                  }
+                }}
+              >
+                <Field label="Share your experience">
+                  <textarea
+                    name="answer"
+                    placeholder="Share what worked, with steps or references where possible."
+                    required
+                    minLength={20}
+                  />
+                </Field>
+                {error && <p className="error">{error}</p>}
+                <button className="btn" disabled={busy}>
+                  {busy ? "Posting…" : "Post answer"}
+                </button>
+              </form>
+            ) : (
+              <>
+                <p className="muted">
+                  Log in to answer. Anyone can read public questions.
+                </p>
+                <button className="btn" onClick={goLogin}>
+                  Log in to answer
+                </button>
+              </>
+            )}
+          </div>
+        )}
+      </section>
+      <aside>
+        <div className="card">
+          <h3>Accepted answer history</h3>
+          {q.events.length ? (
+            q.events.map((ev, i) => (
+              <p className="hint" key={i}>
+                {relativeTime(ev.t)}: answer by{" "}
+                {db.users.find(
+                  (u) => u.id === db.answers.find((a) => a.id === ev.aid)?.uid,
+                )?.name || "member"}{" "}
+                accepted
+              </p>
+            ))
+          ) : (
+            <p className="hint">No answer accepted yet.</p>
+          )}
+        </div>
+        <div className="callout">
+          Answers are community advice, not formal certification. Check
+          safety-critical decisions with competent professionals.
+        </div>
+      </aside>
+    </div>
+  );
+}
