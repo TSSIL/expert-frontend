@@ -1,4 +1,4 @@
-import { Forum } from "@/components/Forum";
+import { ForumPage } from "@/components/ForumPage";
 export default function ProfilePage() {
-  return <Forum />;
+  return <ForumPage />;
 }
